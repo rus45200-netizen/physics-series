@@ -21,7 +21,7 @@ def cv(F, Y, n_sp=10):
         V = Vt[:k].T
         Atr, Ate = (F[tr] - mu) @ V, (F[te] - mu) @ V
         muF, sdF = Atr.mean(0), Atr.std(0) + 1e-9
-        A1 = np.hstack([Atr, np.ones((Atr.shape[0], 1))])
+        A1 = np.hstack([(Atr - muF) / sdF, np.ones((Atr.shape[0], 1))])
         W = np.linalg.solve(A1.T @ A1 + 1e-1 * np.eye(A1.shape[1]), A1.T @ Y[tr])
         B1 = np.hstack([(Ate - muF) / sdF, np.ones((Ate.shape[0], 1))])
         rs.append(corr(B1 @ W, Y[te]))
