@@ -1,1 +1,2 @@
-fdtd/*_data.npz
+__pycache__/
+*.npz
