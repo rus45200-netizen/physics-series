@@ -78,6 +78,71 @@ def lin_feats(flat, ncomp):
     V = np.linalg.svd(flat - mu, full_matrices=False)[2][:ncomp].T
     return (flat - mu) @ V
 
+def cv_corrs(F, Y, n_sp=5):
+    NG = F.shape[0]
+    rs = []
+    for seed in range(n_sp):
+        ii = np.random.default_rng(seed).permutation(NG)
+        tr, te = ii[:NG * 2 // 3], ii[NG * 2 // 3:]
+        mu, sd = F[tr].mean(0), F[tr].std(0) + 1e-9
+        rs.append(corr(ridge_pred((F[te] - mu) / sd,
+                    ridge_fit((F[tr] - mu) / sd, Y[tr])), Y[te]))
+    return np.array(rs)
+
+def cv_corrs_raw(flat, recs, Y, ncomp=48, n_sp=30):
+    NG = flat.shape[0]
+    E = np.abs(recs)
+    bins = np.array_split(np.arange(recs.shape[2]), 8)
+    E = np.hstack([E[:, :, b].mean(axis=2) for b in bins])
+    rs = []
+    for seed in range(n_sp):
+        ii = np.random.default_rng(seed).permutation(NG)
+        tr, te = ii[:NG * 2 // 3], ii[NG * 2 // 3:]
+        mu = flat[tr].mean(0)
+        V = np.linalg.svd(flat[tr] - mu, full_matrices=False)[2][:ncomp].T
+        Fl_tr = (flat[tr] - mu) @ V
+        Fl_te = (flat[te] - mu) @ V
+        muE = E[tr].mean(0)
+        VE = np.linalg.svd(E[tr] - muE, full_matrices=False)[2][:10].T
+        F_tr = np.hstack([Fl_tr, (E[tr] - muE) @ VE])
+        F_te = np.hstack([Fl_te, (E[te] - muE) @ VE])
+        m, sd = F_tr.mean(0), F_tr.std(0) + 1e-9
+        rs.append(corr(ridge_pred((F_te - m) / sd,
+                    ridge_fit((F_tr - m) / sd, Y[tr])), Y[te]))
+    return np.array(rs)
+
+def cv_raw_multi(specs, Y, n_sp=30):
+    """specs: список (flat, recs|None, ncomp); PCA строится на train"""
+    NG = specs[0][0].shape[0]
+    Es = []
+    for flat, recs, ncomp in specs:
+        if recs is None:
+            Es.append(None)
+        else:
+            E = np.abs(recs)
+            bins = np.array_split(np.arange(recs.shape[2]), 8)
+            Es.append(np.hstack([E[:, :, b].mean(axis=2) for b in bins]))
+    rs = []
+    for seed in range(n_sp):
+        ii = np.random.default_rng(seed).permutation(NG)
+        tr, te = ii[:NG * 2 // 3], ii[NG * 2 // 3:]
+        ctr, cte = [], []
+        for (flat, recs, ncomp), E in zip(specs, Es):
+            mu = flat[tr].mean(0)
+            V = np.linalg.svd(flat[tr] - mu, full_matrices=False)[2][:ncomp].T
+            ctr.append((flat[tr] - mu) @ V)
+            cte.append((flat[te] - mu) @ V)
+            if E is not None:
+                muE = E[tr].mean(0)
+                VE = np.linalg.svd(E[tr] - muE, full_matrices=False)[2][:10].T
+                ctr.append((E[tr] - muE) @ VE)
+                cte.append((E[te] - muE) @ VE)
+        F_tr, F_te = np.hstack(ctr), np.hstack(cte)
+        m, sd = F_tr.mean(0), F_tr.std(0) + 1e-9
+        rs.append(corr(ridge_pred((F_te - m) / sd,
+                    ridge_fit((F_tr - m) / sd, Y[tr])), Y[te]))
+    return np.array(rs)
+
 def cv_corr(F, Y, n_sp=5):
     NG = F.shape[0]
     rs = []
@@ -87,7 +152,7 @@ def cv_corr(F, Y, n_sp=5):
         mu, sd = F[tr].mean(0), F[tr].std(0) + 1e-9
         rs.append(corr(ridge_pred((F[te] - mu) / sd,
                                   ridge_fit((F[tr] - mu) / sd, Y[tr])), Y[te]))
-    return float(np.mean(rs))
+    return float(cv_corrs(F, Y, n_sp).mean())
 
 def main():
     t0 = time.time()
@@ -101,7 +166,7 @@ def main():
             d = np.load(f)
             data[name] = (d["R0"], d["R1"], d["T2"])
         else:
-            Tb = 480 if name == "B" else T
+            Tb = 480
             R0 = np.zeros((200, cfg["n_obs"], Tb)); R1 = np.zeros_like(R0)
             T2 = np.zeros(200)
             for i, gm in enumerate(G):
@@ -126,31 +191,34 @@ def main():
         for name in ["B", "C", "E"]:
             R0, R1, T2 = data[name]
             flat = R0.reshape(200, -1)
-            F = lin_feats(flat, nc)
-            if name != "C":
-                F = np.hstack([F, energy_feats(R0)])
-            row.append(f"{cv_corr(F, T2s[name]):8.3f}")
+            spec = (flat, None if name == "C" else R0, nc)
+            rs = cv_raw_multi([spec], T2s[name], n_sp=30)
+            row.append(f"{rs.mean():.3f}±{rs.std():.2f}")
             if name in ("B", "E"):
-                row.append(f"{cv_corr(F, gains[name]):7.3f}")
+                rs2 = cv_raw_multi([spec], gains[name], n_sp=30)
+                row.append(f"{rs2.mean():.3f}±{rs2.std():.2f}")
             else:
                 row.append(" " * 7)
         print(" ".join(row))
+
 
     # раздельные читатели на E: gain из раннего окна, цель2 из полной записи
     print("\n== E, раздельные читатели ==")
     R0, R1, T2 = data["E"]
     early = R0[:, :, :100].reshape(200, -1)
     full = R0.reshape(200, -1)
-    Fe = np.hstack([lin_feats(early, 24), energy_feats(R0[:, :, :100])])
-    Ff = np.hstack([lin_feats(full, 96), energy_feats(R0)])
-    print(f"  gain    из раннего окна (24+10): corr = {cv_corr(Fe, gains['E']):.3f}")
-    print(f"  цель2   из полной записи (96+10): corr = {cv_corr(Ff, T2):.3f}")
+    spec_e = (early, R0[:, :, :100], 24)
+    spec_f = (full, R0, 48)
+    rsE = cv_raw_multi([spec_e], gains["E"], n_sp=30)
+    print(f"  gain   из раннего окна (24+10): corr = {rsE.mean():.3f} ± {rsE.std():.3f}")
+    rsF = cv_raw_multi([spec_f], T2, n_sp=30)
+    print(f"  цель2  из полной записи (48+10): corr = {rsF.mean():.3f} ± {rsF.std():.3f}")
+    print("== E, один прогон -> два выхода (куб как вычислитель) ==")
+    rsG = cv_raw_multi([spec_e, spec_f], gains["E"], n_sp=30)
+    rsT = cv_raw_multi([spec_e, spec_f], T2, n_sp=30)
+    print(f"  gain:  {rsG.mean():.3f} ± {rsG.std():.3f}"
+          f"  цель2: {rsT.mean():.3f} ± {rsT.std():.3f}")
 
-    # объединённый вектор: оба читателя из одной записи — это уже 'куб-вычислитель'
-    print("\n== E, один прогон -> два выхода (куб как вычислитель) ==")
-    Fall = np.hstack([Fe, Ff])
-    print(f"  gain:  {cv_corr(Fall[:, :Fe.shape[1]], gains['E']):.3f}"
-          f"   цель2: {cv_corr(Fall[:, Fe.shape[1]:], T2):.3f}")
     print(f"итого: {time.time()-t0:.0f}с")
 
 if __name__ == "__main__":
