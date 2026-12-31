@@ -25,7 +25,7 @@ def sponge_mask(N, width, smax):
         m[k, :] *= v; m[N-1-k, :] *= v; m[:, k] *= v; m[:, N-1-k] *= v
     return m
 
-def run_fdtd(geom, kerr, n_obs, sp_w, smax):
+def run_fdtd(geom, kerr, n_obs, sp_w, smax, T=240):
     N = N_GRID
     eps0 = make_eps(N, *geom); mask = sponge_mask(N, sp_w, smax)
     Ez = np.zeros((N, N)); Hx = np.zeros((N, N)); Hy = np.zeros((N, N))
@@ -101,11 +101,12 @@ def main():
             d = np.load(f)
             data[name] = (d["R0"], d["R1"], d["T2"])
         else:
-            R0 = np.zeros((200, cfg["n_obs"], T)); R1 = np.zeros_like(R0)
+            Tb = 480 if name == "B" else T
+            R0 = np.zeros((200, cfg["n_obs"], Tb)); R1 = np.zeros_like(R0)
             T2 = np.zeros(200)
             for i, gm in enumerate(G):
-                R0[i], _ = run_fdtd(tuple(gm), 0.0, cfg["n_obs"], cfg["sp_w"], cfg["smax"])
-                R1[i], fm = run_fdtd(tuple(gm), 100.0, cfg["n_obs"], cfg["sp_w"], cfg["smax"])
+                R0[i], _ = run_fdtd(tuple(gm), 0.0, cfg["n_obs"], cfg["sp_w"], cfg["smax"], T=Tb)
+                R1[i], fm = run_fdtd(tuple(gm), 100.0, cfg["n_obs"], cfg["sp_w"], cfg["smax"], T=Tb)
                 T2[i] = fm
             np.savez_compressed(f, R0=R0, R1=R1, T2=T2)
             data[name] = (R0, R1, T2)
