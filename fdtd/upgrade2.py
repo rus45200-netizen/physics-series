@@ -157,8 +157,9 @@ def cv_corr(F, Y, n_sp=5):
 def main():
     t0 = time.time()
     rng = np.random.default_rng(42)
-    G = np.column_stack([rng.uniform(0.8, 2.4, 200), rng.uniform(0.8, 2.4, 200),
-                         rng.uniform(0.6, 1.8, 200), rng.uniform(-8, 8, 200)])
+    NG = 400
+    G = np.column_stack([rng.uniform(0.8, 2.4, NG), rng.uniform(0.8, 2.4, NG),
+                         rng.uniform(0.6, 1.8, NG), rng.uniform(-8, 8, NG)])
     data = {}
     for name, cfg in CONFIGS.items():
         f = f"upg2_{name}.npz"
@@ -167,8 +168,8 @@ def main():
             data[name] = (d["R0"], d["R1"], d["T2"])
         else:
             Tb = 480
-            R0 = np.zeros((200, cfg["n_obs"], Tb)); R1 = np.zeros_like(R0)
-            T2 = np.zeros(200)
+            R0 = np.zeros((NG, cfg["n_obs"], Tb)); R1 = np.zeros_like(R0)
+            T2 = np.zeros(NG)
             for i, gm in enumerate(G):
                 R0[i], _ = run_fdtd(tuple(gm), 0.0, cfg["n_obs"], cfg["sp_w"], cfg["smax"], T=Tb)
                 R1[i], fm = run_fdtd(tuple(gm), 100.0, cfg["n_obs"], cfg["sp_w"], cfg["smax"], T=Tb)
@@ -190,7 +191,7 @@ def main():
         row = [f"{nc:6d}"]
         for name in ["B", "C", "E"]:
             R0, R1, T2 = data[name]
-            flat = R0.reshape(200, -1)
+            flat = R0.reshape(NG, -1)
             spec = (flat, None if name == "C" else R0, nc)
             rs = cv_raw_multi([spec], T2s[name], n_sp=50)
             row.append(f"{rs.mean():.3f}±{rs.std():.2f}")
@@ -205,8 +206,8 @@ def main():
     # раздельные читатели на E: gain из раннего окна, цель2 из полной записи
     print("\n== E, раздельные читатели ==")
     R0, R1, T2 = data["E"]
-    early = R0[:, :, :100].reshape(200, -1)
-    full = R0.reshape(200, -1)
+    early = R0[:, :, :100].reshape(NG, -1)
+    full = R0.reshape(NG, -1)
     spec_e = (early, R0[:, :, :100], 24)
     spec_f = (full, R0, 48)
     rsE = cv_raw_multi([spec_e], gains["E"], n_sp=50)
