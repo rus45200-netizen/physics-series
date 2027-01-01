@@ -89,7 +89,7 @@ def cv_corrs(F, Y, n_sp=5):
                     ridge_fit((F[tr] - mu) / sd, Y[tr])), Y[te]))
     return np.array(rs)
 
-def cv_corrs_raw(flat, recs, Y, ncomp=48, n_sp=30):
+def cv_corrs_raw(flat, recs, Y, ncomp=48, n_sp=50):
     NG = flat.shape[0]
     E = np.abs(recs)
     bins = np.array_split(np.arange(recs.shape[2]), 8)
@@ -111,7 +111,7 @@ def cv_corrs_raw(flat, recs, Y, ncomp=48, n_sp=30):
                     ridge_fit((F_tr - m) / sd, Y[tr])), Y[te]))
     return np.array(rs)
 
-def cv_raw_multi(specs, Y, n_sp=30):
+def cv_raw_multi(specs, Y, n_sp=50):
     """specs: список (flat, recs|None, ncomp); PCA строится на train"""
     NG = specs[0][0].shape[0]
     Es = []
@@ -192,10 +192,10 @@ def main():
             R0, R1, T2 = data[name]
             flat = R0.reshape(200, -1)
             spec = (flat, None if name == "C" else R0, nc)
-            rs = cv_raw_multi([spec], T2s[name], n_sp=30)
+            rs = cv_raw_multi([spec], T2s[name], n_sp=50)
             row.append(f"{rs.mean():.3f}±{rs.std():.2f}")
             if name in ("B", "E"):
-                rs2 = cv_raw_multi([spec], gains[name], n_sp=30)
+                rs2 = cv_raw_multi([spec], gains[name], n_sp=50)
                 row.append(f"{rs2.mean():.3f}±{rs2.std():.2f}")
             else:
                 row.append(" " * 7)
@@ -209,13 +209,13 @@ def main():
     full = R0.reshape(200, -1)
     spec_e = (early, R0[:, :, :100], 24)
     spec_f = (full, R0, 48)
-    rsE = cv_raw_multi([spec_e], gains["E"], n_sp=30)
+    rsE = cv_raw_multi([spec_e], gains["E"], n_sp=50)
     print(f"  gain   из раннего окна (24+10): corr = {rsE.mean():.3f} ± {rsE.std():.3f}")
-    rsF = cv_raw_multi([spec_f], T2, n_sp=30)
+    rsF = cv_raw_multi([spec_f], T2, n_sp=50)
     print(f"  цель2  из полной записи (48+10): corr = {rsF.mean():.3f} ± {rsF.std():.3f}")
     print("== E, один прогон -> два выхода (куб как вычислитель) ==")
-    rsG = cv_raw_multi([spec_e, spec_f], gains["E"], n_sp=30)
-    rsT = cv_raw_multi([spec_e, spec_f], T2, n_sp=30)
+    rsG = cv_raw_multi([spec_e, spec_f], gains["E"], n_sp=50)
+    rsT = cv_raw_multi([spec_e, spec_f], T2, n_sp=50)
     print(f"  gain:  {rsG.mean():.3f} ± {rsG.std():.3f}"
           f"  цель2: {rsT.mean():.3f} ± {rsT.std():.3f}")
 
