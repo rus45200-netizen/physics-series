@@ -1,3 +1,5 @@
 __pycache__/
 *.npz
 night_ideas.log
+.last_query
+.oa_raw.json
